@@ -1,24 +1,22 @@
 import { APIProvider, Map } from "@vis.gl/react-google-maps";
-import { useEffect, useState } from "react";
-import { ScatterplotLayer } from "@deck.gl/layers";
-import type { Color } from "@deck.gl/core";
-import type { Crash, TravelMode } from "./types";
+import { useEffect, useMemo, useState } from "react";
+import type { Crash, MapMode } from "./types";
 import { loadCrashes } from "./data";
 import { DeckGlOverlay } from "./components/DeckGlOverlay";
+import { inHourRange } from "./filters";
+import { Controls } from "./components/Controls";
+import { getTooltip, LAYER_FACTORIES } from "./layers";
 
 const apiKey = import.meta.env.VITE_MAPS_KEY;
 const mapId = import.meta.env.VITE_MAP_ID;
 const DATA_URL = "/crashes.geojson"; // served from the public/ folder
 const BOSTON = { lng: -71.08, lat: 42.36 };
-const DEFAULT_COLOR: Color = [128, 128, 128, 160];
-const MODE_COLOR: Record<TravelMode, Color> = {
-  mv: [220, 50, 50, 160], // 红
-  ped: [255, 160, 0, 200], // 橙
-  bike: [40, 120, 220, 200], // 蓝
-};
 
 export default function App() {
   const [data, setData] = useState<Crash[] | null>(null);
+  const [startHour, setStartHour] = useState<number>(0);
+  const [endHour, setEndHour] = useState<number>(23);
+  const [mapMode, setMapMode] = useState<MapMode>("hexagons");
 
   useEffect(() => {
     let cancelled = false;
@@ -33,6 +31,14 @@ export default function App() {
     };
   }, []);
 
+  const filteredCrashes = useMemo(() => {
+    if (data === null) return [];
+
+    return data.filter((crash) =>
+      inHourRange(crash.properties.hour, startHour, endHour),
+    );
+  }, [data, startHour, endHour]);
+
   if (!apiKey || !mapId) {
     return (
       <p className="status">
@@ -41,17 +47,19 @@ export default function App() {
     );
   }
 
-  const layer = new ScatterplotLayer<Crash>({
-    id: "points",
-    data,
-    getPosition: (crash) => crash.geometry.coordinates, // [经度, 纬度]
-    getRadius: 3,
-    radiusUnits: "pixels",
-    getFillColor: (crash) => MODE_COLOR[crash.properties.mode] ?? DEFAULT_COLOR,
-  });
+  const layer = LAYER_FACTORIES[mapMode](filteredCrashes);
 
   return (
     <APIProvider apiKey={apiKey}>
+      <Controls
+        startHour={startHour}
+        endHour={endHour}
+        crashCount={filteredCrashes.length}
+        onStartHourChange={setStartHour}
+        onEndHourChange={setEndHour}
+        mode={mapMode}
+        onModeChange={setMapMode}
+      />
       <Map
         style={{ width: "100%", height: "100%" }}
         defaultCenter={BOSTON}
@@ -61,13 +69,9 @@ export default function App() {
         tiltInteractionEnabled
         headingInteractionEnabled
       >
-        <DeckGlOverlay layers={[layer]} />
+        <DeckGlOverlay layers={[layer]} getTooltip={getTooltip} />
       </Map>
-      <p className="status">
-        {data !== null
-          ? `Loaded ${data.length.toLocaleString()} crashes`
-          : "Loading crash data ..."}
-      </p>
+      {data === null && <p className="status">"Loading crash data ..."</p>}
     </APIProvider>
   );
 }
