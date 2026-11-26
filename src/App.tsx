@@ -16,7 +16,7 @@ export default function App() {
   const [data, setData] = useState<Crash[] | null>(null);
   const [startHour, setStartHour] = useState<number>(0);
   const [endHour, setEndHour] = useState<number>(23);
-  const [mapMode, setMapMode] = useState<MapMode>("hexagons");
+  const [mapMode, setMapMode] = useState<MapMode>("points");
 
   useEffect(() => {
     let cancelled = false;
@@ -47,7 +47,12 @@ export default function App() {
     );
   }
 
-  const layer = LAYER_FACTORIES[mapMode](filteredCrashes);
+  const layer = LAYER_FACTORIES[mapMode]({
+    crashes: data ?? [],
+    filteredCrashes,
+    startHour,
+    endHour,
+  });
 
   return (
     <APIProvider apiKey={apiKey}>

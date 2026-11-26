@@ -1,7 +1,10 @@
 import { ScatterplotLayer } from "@deck.gl/layers";
 import { HexagonLayer, HeatmapLayer } from "@deck.gl/aggregation-layers";
 import type { Color, Layer, PickingInfo } from "@deck.gl/core";
-import type { Crash, TravelMode, MapMode } from "./types";
+import { DataFilterExtension } from "@deck.gl/extensions";
+import type { DataFilterExtensionProps } from "@deck.gl/extensions";
+import type { Crash, LayerInput, TravelMode, MapMode } from "./types";
+import { hoursInRange } from "./filters";
 
 const DEFAULT_COLOR: Color = [128, 128, 128, 160];
 const MODE_COLOR: Record<TravelMode, Color> = {
@@ -18,8 +21,10 @@ const MODE_LABELS: Record<TravelMode, string> = {
 // GeoJSON and deck.gl both use [longitude, latitude].
 const getPosition = (feature: Crash) => feature.geometry.coordinates;
 
-function makePointsLayer(crashes: Crash[]): Layer {
-  return new ScatterplotLayer<Crash>({
+const hourFilterExtension = new DataFilterExtension({ categorySize: 1 });
+
+function makePointsLayer({ crashes, startHour, endHour }: LayerInput): Layer {
+  return new ScatterplotLayer<Crash, DataFilterExtensionProps<Crash>>({
     id: "points",
     data: crashes,
     getPosition,
@@ -27,6 +32,9 @@ function makePointsLayer(crashes: Crash[]): Layer {
     radiusUnits: "pixels",
     getFillColor: (crash) => MODE_COLOR[crash.properties.mode] ?? DEFAULT_COLOR,
     pickable: true,
+    extensions: [hourFilterExtension],
+    getFilterCategory: (crash) => crash.properties.hour,
+    filterCategories: hoursInRange(startHour, endHour),
   });
 }
 
@@ -34,10 +42,10 @@ function makePointsLayer(crashes: Crash[]): Layer {
 // HeatmapLayer did not filter in this setup (deck.gl 9.4 + GoogleMapsOverlay).
 // Both get a pre-filtered array instead.
 
-function makeHexagonLayer(crashes: Crash[]): Layer {
-  return new HexagonLayer({
+function makeHexagonLayer({ filteredCrashes }: LayerInput): Layer {
+  return new HexagonLayer<Crash>({
     id: "hexagons",
-    data: crashes,
+    data: filteredCrashes,
     getPosition,
     radius: 200, // meters
     extruded: true, // taller columns mean more crashes
@@ -47,19 +55,18 @@ function makeHexagonLayer(crashes: Crash[]): Layer {
   });
 }
 
-function makeHeatmapLayer(crashes: Crash[]): Layer {
-  return new HeatmapLayer({
+function makeHeatmapLayer({ filteredCrashes }: LayerInput): Layer {
+  return new HeatmapLayer<Crash>({
     id: "heatmap",
-    data: crashes,
+    data: filteredCrashes,
     getPosition,
     radiusPixels: 30,
     intensity: 1,
     threshold: 0.05,
-    pickable: true,
   });
 }
 
-export const LAYER_FACTORIES: Record<MapMode, (crashes: Crash[]) => Layer> = {
+export const LAYER_FACTORIES: Record<MapMode, (input: LayerInput) => Layer> = {
   points: makePointsLayer,
   hexagons: makeHexagonLayer,
   heatmap: makeHeatmapLayer,

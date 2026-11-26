@@ -25,4 +25,11 @@ export interface CrashFeatureCollection {
   features: Crash[];
 }
 
+export interface LayerInput {
+  crashes: Crash[];
+  filteredCrashes: Crash[];
+  startHour: number;
+  endHour: number;
+}
+
 export type MapMode = "points" | "hexagons" | "heatmap";
