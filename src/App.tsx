@@ -11,36 +11,54 @@ import { getTooltip, LAYER_FACTORIES } from "./layers";
 // the site root on Pages and 404.
 const DATA_URL = `${import.meta.env.BASE_URL}crashes.geojson`; // from public/
 const BOSTON = { lng: -71.08, lat: 42.36, zoom: 13 };
+// One shared empty array, so `data` keeps the same reference until the load
+// finishes. A fresh [] on every render would re-run useMemo each time.
+const NO_CRASHES_DATA: Crash[] = [];
+
+type LoadState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; crashes: Crash[] };
 
 export default function App() {
-  const [data, setData] = useState<Crash[] | null>(null);
+  const [load, setLoad] = useState<LoadState>({ status: "loading" });
   const [startHour, setStartHour] = useState<number>(0);
   const [endHour, setEndHour] = useState<number>(23);
   const [mapMode, setMapMode] = useState<MapMode>("points");
 
   useEffect(() => {
     let cancelled = false;
-    loadCrashes(DATA_URL).then((result) => {
-      if (cancelled === false) {
-        setData(result);
-      }
-    });
+    loadCrashes(DATA_URL)
+      .then((result) => {
+        if (cancelled === false) {
+          setLoad({ status: "ready", crashes: result });
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to load crash data:", error);
+        if (cancelled === false) {
+          setLoad({
+            status: "error",
+            message: "Please try reloading the page.",
+          });
+        }
+      });
 
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const filteredCrashes = useMemo(() => {
-    if (data === null) return [];
+  const data = load.status === "ready" ? load.crashes : NO_CRASHES_DATA;
 
+  const filteredCrashes = useMemo(() => {
     return data.filter((crash) =>
       inHourRange(crash.properties.hour, startHour, endHour),
     );
   }, [data, startHour, endHour]);
 
   const layer = LAYER_FACTORIES[mapMode]({
-    crashes: data ?? [],
+    crashes: data,
     filteredCrashes,
     startHour,
     endHour,
@@ -67,7 +85,12 @@ export default function App() {
           getTooltip={getTooltip}
         />
       </Suspense>
-      {data === null && <p className="status">Loading crash data …</p>}
+      {load.status === "loading" && (
+        <p className="status">Loading crash data …</p>
+      )}
+      {load.status === "error" && (
+        <p className="status">Could not load crash data: {load.message}</p>
+      )}
     </>
   );
 }
