@@ -1,16 +1,16 @@
-import { APIProvider, Map } from "@vis.gl/react-google-maps";
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import type { Crash, MapMode } from "./types";
 import { loadCrashes } from "./data";
-import { DeckGlOverlay } from "./components/DeckGlOverlay";
+import { Basemap } from "./map";
 import { inHourRange } from "./filters";
 import { Controls } from "./components/Controls";
 import { getTooltip, LAYER_FACTORIES } from "./layers";
 
-const apiKey = import.meta.env.VITE_MAPS_KEY;
-const mapId = import.meta.env.VITE_MAP_ID;
-const DATA_URL = "/crashes.geojson"; // served from the public/ folder
-const BOSTON = { lng: -71.08, lat: 42.36 };
+// BASE_URL is "/" in dev and "/boston-crash-map-react/" in the GitHub Pages
+// build, and always ends in a slash. A bare "/crashes.geojson" would ask for
+// the site root on Pages and 404.
+const DATA_URL = `${import.meta.env.BASE_URL}crashes.geojson`; // from public/
+const BOSTON = { lng: -71.08, lat: 42.36, zoom: 13 };
 
 export default function App() {
   const [data, setData] = useState<Crash[] | null>(null);
@@ -39,14 +39,6 @@ export default function App() {
     );
   }, [data, startHour, endHour]);
 
-  if (!apiKey || !mapId) {
-    return (
-      <p className="status">
-        Missing VITE_MAPS_KEY or VITE_MAP_ID. See .env.example.
-      </p>
-    );
-  }
-
   const layer = LAYER_FACTORIES[mapMode]({
     crashes: data ?? [],
     filteredCrashes,
@@ -55,7 +47,7 @@ export default function App() {
   });
 
   return (
-    <APIProvider apiKey={apiKey}>
+    <>
       <Controls
         startHour={startHour}
         endHour={endHour}
@@ -65,18 +57,17 @@ export default function App() {
         mode={mapMode}
         onModeChange={setMapMode}
       />
-      <Map
-        style={{ width: "100%", height: "100%" }}
-        defaultCenter={BOSTON}
-        defaultZoom={13}
-        mapId={mapId}
-        gestureHandling="greedy"
-        tiltInteractionEnabled
-        headingInteractionEnabled
-      >
-        <DeckGlOverlay layers={[layer]} getTooltip={getTooltip} />
-      </Map>
-      {data === null && <p className="status">"Loading crash data ..."</p>}
-    </APIProvider>
+      {/* The basemap arrives in its own chunk, so it is suspended on first paint. */}
+      <Suspense fallback={<p className="status">Loading map …</p>}>
+        <Basemap
+          longitude={BOSTON.lng}
+          latitude={BOSTON.lat}
+          zoom={BOSTON.zoom}
+          layers={[layer]}
+          getTooltip={getTooltip}
+        />
+      </Suspense>
+      {data === null && <p className="status">Loading crash data …</p>}
+    </>
   );
 }

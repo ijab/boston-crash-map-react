@@ -1,24 +1,20 @@
-import { useEffect, useMemo } from "react";
-import { useMap } from "@vis.gl/react-google-maps";
-import { GoogleMapsOverlay } from "@deck.gl/google-maps";
-import type { GoogleMapsOverlayProps } from "@deck.gl/google-maps";
+import { useControl } from "react-map-gl/maplibre";
+import { MapboxOverlay } from "@deck.gl/mapbox";
+import type { MapboxOverlayProps } from "@deck.gl/mapbox";
 
-export function DeckGlOverlay(props: GoogleMapsOverlayProps) {
-  const map = useMap();
-
-  const overlay = useMemo(() => {
-    return new GoogleMapsOverlay({ layers: [] });
-  }, []);
-
-  useEffect(() => {
-    overlay.setMap(map);
-
-    return () => overlay.setMap(null);
-  }, [map, overlay]);
-
-  useEffect(() => {
-    overlay.setProps(props);
-  });
-
+/**
+ * Puts deck.gl layers on top of the MapLibre map.
+ *
+ * The overlay is a MapLibre control, so react-map-gl's useControl owns its
+ * lifecycle: it adds the control when this component mounts and removes it on
+ * unmount. The component renders no DOM of its own.
+ *
+ * setProps runs on every render so the layers stay in step with React state.
+ * Handing deck.gl a fresh layer list each time is the intended pattern: layers
+ * are cheap descriptions, and deck.gl diffs them against the live ones.
+ */
+export function DeckGlOverlay(props: MapboxOverlayProps) {
+  const overlay = useControl(() => new MapboxOverlay(props));
+  overlay.setProps(props);
   return null;
 }

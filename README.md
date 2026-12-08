@@ -1,6 +1,6 @@
 # Boston Crash Map (React + TypeScript)
 
-An interactive map of traffic crashes in Boston, built with React, TypeScript, and [deck.gl](https://deck.gl) on Google Maps.
+An interactive map of traffic crashes in Boston, built with React, TypeScript, and [deck.gl](https://deck.gl). The basemap comes from either MapLibre or Google Maps, chosen by configuration; the default is MapLibre over an [OpenFreeMap](https://openfreemap.org) basemap, which needs no API key.
 Switch between individual points, 3D hexagon bins, and a heatmap, and filter crashes by time of day.
 
 This is a rewrite of my [vanilla JavaScript version](https://github.com/ijab/boston-crash-map) with the same features.
@@ -19,7 +19,22 @@ This is a rewrite of my [vanilla JavaScript version](https://github.com/ijab/bos
 
 - **React state.** `App` owns all state: the crash data, the hour range, and the map mode. `Controls` is a controlled component. It shows the current values and reports changes through callbacks, so data flows one way.
 - **Data loading.** `App` loads the GeoJSON in a `useEffect`. The cleanup function ignores the result if the component unmounts first, which also keeps React Strict Mode's double run in development safe.
-- **deck.gl in React.** `DeckGlOverlay` renders nothing. It creates one `GoogleMapsOverlay`, attaches it to the map from `useMap()`, detaches it on cleanup, and passes the latest layers on every render. deck.gl draws into the Google vector map's own WebGL context (interleaved mode), so layers stay in sync with tilt and rotation.
+- **Two basemap providers behind one type.** `src/map/types.ts` declares what a
+  basemap must accept — a centre, a zoom, deck.gl layers, a tooltip function.
+  `MapLibreBasemap` and `GoogleBasemap` each implement it, and `App` imports
+  neither directly. The deck.gl layers are identical either way; only the map
+  container and the way deck.gl attaches to it differ.
+- **Only the chosen provider is downloaded.** The two map libraries share no
+  API, so the choice can only be made at runtime, and a static import of both
+  would ship both to every visitor. `src/map/index.ts` uses `React.lazy`, so
+  each provider is its own chunk and only the selected one is fetched. An
+  abstraction that costs the default user nothing is worth keeping; one that
+  doubles their download is not.
+- **The two overlays are a study in contrast.** On MapLibre, react-map-gl's
+  `useControl` owns the overlay's lifecycle: one line. On Google, there is no
+  equivalent, so the same job takes `useMap()`, a `useMemo`, and two effects.
+  That gap is exactly why they are separate components rather than one with a
+  branch inside.
 - **Filtering on the GPU.** The points layer uses `DataFilterExtension` with category filtering. The full dataset is uploaded once, and dragging the slider only changes which hours are visible. Category filtering, rather than a numeric range, is what lets a range cross midnight.
 - **Filtering on the CPU.** `HexagonLayer` aggregates on the CPU and does not support `DataFilterExtension`, so it gets a pre-filtered array, as does `HeatmapLayer`. The filtered array comes from `useMemo`, so it only changes when the data or the hour range changes.
 - **Types.** `types.ts` describes the GeoJSON data. A `Record<MapMode, ...>` maps each view to its layer factory, so adding a new view without a layer is a compile error.
@@ -31,7 +46,11 @@ src/
   App.tsx                    app state, data loading, and layout
   components/
     Controls.tsx             view buttons, hour sliders, and crash count
-    DeckGlOverlay.tsx        connects deck.gl to the Google map
+  map/
+    types.ts                 the contract every basemap provider implements
+    index.ts                 picks a provider and loads it lazily
+    MapLibreBasemap.tsx      MapLibre + OpenFreeMap (default, no API key)
+    GoogleBasemap.tsx        Google Maps (needs a key and a vector Map ID)
   layers.ts                  deck.gl layer factories and tooltips
   data.ts                    loads crash data and adds the local hour
   filters.ts                 pure time-of-day helpers (unit tested)
@@ -44,13 +63,19 @@ public/
 
 ## Getting started
 
-You need Node.js 20 or later, a Google Maps API key, and a **vector** Map ID.
+You need Node.js 20 or later. Nothing else: by default the basemap comes from
+OpenFreeMap, which serves MapLibre styles built from OpenStreetMap data with
+no API key.
 
 ```bash
 npm install
-cp .env.example .env.local   # then add your API key and Map ID
 npm run dev
 ```
+
+To change the basemap style, or to use Google Maps instead, copy
+`.env.example` to `.env.local` and read the comments there. Google needs an
+API key and a **vector** Map ID, and that key ends up readable in the bundle,
+so restrict it by HTTP referrer before deploying with it.
 
 Other scripts:
 
@@ -71,7 +96,7 @@ Crash records come from the City of Boston's [Vision Zero Crash Records](https:/
 | State | One `state` object, plus a `render()` call after every change | `useState`; React re-renders on change |
 | UI updates | Find elements with `getElementById` and set them by hand | Components describe the UI from props |
 | Filter cache | Hand-written cache of the last result | `useMemo` |
-| Map setup | `new GoogleMapsOverlay()` and `setMap()` | A small `DeckGlOverlay` component with effects |
+| Map setup | `new GoogleMapsOverlay()` and `setMap()` | A `DeckGlOverlay` component on react-map-gl's `useControl` |
 | Types | JSDoc comments | Checked at build time |
 
 ## Next steps
