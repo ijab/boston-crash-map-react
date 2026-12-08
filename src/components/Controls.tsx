@@ -1,5 +1,6 @@
 import { formatHour } from "../filters";
 import type { MapMode } from "../types";
+import { SegmentedControl } from "./SegmentedControl";
 
 const MODES: { value: MapMode; label: string }[] = [
   { value: "points", label: "Points" },
@@ -28,18 +29,12 @@ export function Controls({
 }: ControlsProps) {
   return (
     <div className="controls">
-      <div className="modes" role="group" aria-label="Map style">
-        {MODES.map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={mode === value}
-            onClick={() => onModeChange(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        options={MODES}
+        value={mode}
+        onChange={onModeChange}
+        label="Map style"
+      />
       <label>
         From{" "}
         <input
